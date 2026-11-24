@@ -48,6 +48,11 @@ export default function Navbar({ totalItems, sesion = null, onCerrarSesion }) {
             <li className="nav-item">
               <Link className="nav-link" to="/contacto">Contacto</Link>
             </li>
+            {sesion && (
+              <li className="nav-item">
+                <Link className="nav-link" to="/mis-pedidos" data-testid="nav-mis-pedidos">Mis pedidos</Link>
+              </li>
+            )}
             {puedeAdministrar && (
               <li className="nav-item">
                 <Link className="nav-link text-warning" to="/admin" data-testid="nav-panel">

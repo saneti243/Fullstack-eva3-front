@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { REGIONES } from "../data/regionesData";
-import { formatearRun, validarRegistro, asignarRol } from "../utils/validaciones";
+import { formatearRun, validarRegistro } from "../utils/validaciones";
 
 // onRegistrarUsuario(usuario) puede devolver { ok, error }. onExito se ejecuta tras un registro correcto.
 export default function Registro({ onRegistrarUsuario, onExito }) {
@@ -21,7 +21,7 @@ export default function Registro({ onRegistrarUsuario, onExito }) {
     setComuna("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setExito(false);
@@ -43,14 +43,18 @@ export default function Registro({ onRegistrarUsuario, onExito }) {
       correo: correo.trim(),
       password,
       region,
-      comuna,
-      rol: asignarRol(correo)
+      comuna
     };
 
     if (onRegistrarUsuario) {
-      const resultado = onRegistrarUsuario(usuario);
+      const resultado = await onRegistrarUsuario(usuario);
       if (resultado && resultado.ok === false) {
-        setErroresCampo({ correo: resultado.error });
+        // El backend indica qué campo falló (correo o RUN duplicado); si no, se muestra el mensaje general.
+        setErroresCampo(
+          resultado.errores && Object.keys(resultado.errores).length > 0
+            ? resultado.errores
+            : { correo: resultado.error }
+        );
         setError(resultado.error);
         return;
       }

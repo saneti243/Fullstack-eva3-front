@@ -9,7 +9,9 @@ export default function Login({ onLogin }) {
   const [password, setPassword] = useState("");
   const [errores, setErrores] = useState({});
 
-  const handleSubmit = (e) => {
+  const [enviando, setEnviando] = useState(false);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nuevos = {};
     if (!validarCorreo(correo)) {
@@ -23,9 +25,11 @@ export default function Login({ onLogin }) {
       return;
     }
 
-    const resultado = onLogin ? onLogin(correo.trim(), password) : { ok: false };
+    setEnviando(true);
+    const resultado = onLogin ? await onLogin(correo.trim(), password) : { ok: false };
+    setEnviando(false);
     if (!resultado.ok) {
-      setErrores({ correo: "Correo o contraseña incorrectos." });
+      setErrores({ correo: resultado.error || "Correo o contraseña incorrectos." });
       return;
     }
     setErrores({});
@@ -88,8 +92,8 @@ export default function Login({ onLogin }) {
                 )}
               </div>
 
-              <button type="submit" className="btn btn-primary w-100" data-testid="btn-login">
-                Iniciar sesión
+              <button type="submit" className="btn btn-primary w-100" data-testid="btn-login" disabled={enviando}>
+                {enviando ? "Ingresando..." : "Iniciar sesión"}
               </button>
             </form>
 

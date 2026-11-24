@@ -1,4 +1,5 @@
 import React from "react";
+import { esperar } from "./esperar";
 import { render, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import Login from "../pages/Login";
@@ -27,15 +28,22 @@ describe("Autenticación y roles", () => {
     expect(u.getByTestId("error-login-password").textContent).toContain("entre 4 y 10");
   });
 
-  it("Login muestra 'incorrectos' cuando las credenciales no existen", () => {
-    const onLogin = jasmine.createSpy("onLogin").and.returnValue({ ok: false });
+  it("Login muestra 'incorrectos' cuando las credenciales no existen", async () => {
+    const onLogin = jasmine.createSpy("onLogin").and.resolveTo({ ok: false, error: "Correo o contraseña incorrectos." });
     const u = render(<MemoryRouter><Login onLogin={onLogin} /></MemoryRouter>);
     llenarLogin(u, "a@duoc.cl", "1234");
     expect(onLogin).toHaveBeenCalledWith("a@duoc.cl", "1234");
-    expect(u.getByTestId("error-login-correo").textContent).toContain("incorrectos");
+    await esperar(() => u.getByTestId("error-login-correo").textContent.includes("incorrectos"));
   });
 
-  it("Login redirige a /admin cuando el rol es administrador", () => {
+  it("Login muestra el mensaje de error de conexión que entrega el servicio", async () => {
+    const onLogin = () => Promise.resolve({ ok: false, error: "No se pudo conectar con el servidor." });
+    const u = render(<MemoryRouter><Login onLogin={onLogin} /></MemoryRouter>);
+    llenarLogin(u, "a@duoc.cl", "1234");
+    await esperar(() => u.getByTestId("error-login-correo").textContent.includes("No se pudo conectar"));
+  });
+
+  it("Login redirige a /admin cuando el rol es administrador", async () => {
     const onLogin = () => ({ ok: true, usuario: { rol: "administrador" } });
     const u = render(
       <MemoryRouter initialEntries={["/login"]}>
@@ -47,11 +55,11 @@ describe("Autenticación y roles", () => {
       </MemoryRouter>
     );
     llenarLogin(u, "admin@duoc.cl", "1234");
-    expect(u.getByTestId("pagina-admin")).not.toBeNull();
+    await esperar(() => !!u.getByTestId("pagina-admin"));
   });
 
-  it("Registro rechaza un correo duplicado devuelto por el callback", () => {
-    const onRegistrar = jasmine.createSpy("reg").and.returnValue({ ok: false, error: "Este correo ya está registrado." });
+  it("Registro rechaza un correo duplicado devuelto por el callback", async () => {
+    const onRegistrar = jasmine.createSpy("reg").and.resolveTo({ ok: false, error: "Este correo ya está registrado.", errores: { correo: "Este correo ya está registrado." } });
     const u = render(<Registro onRegistrarUsuario={onRegistrar} />);
     fireEvent.change(u.getByTestId("input-nombre"), { target: { value: "Ana Pérez" } });
     fireEvent.change(u.getByTestId("input-run"), { target: { value: "19011022K" } });
@@ -60,11 +68,11 @@ describe("Autenticación y roles", () => {
     fireEvent.change(u.getByTestId("select-region"), { target: { value: "Biobío" } });
     fireEvent.change(u.getByTestId("select-comuna"), { target: { value: "Concepción" } });
     fireEvent.click(u.getByTestId("btn-submit-registro"));
-    expect(u.getByTestId("form-error").textContent).toContain("ya está registrado");
+    await esperar(() => u.getByTestId("form-error").textContent.includes("ya está registrado"));
   });
 
-  it("Registro asigna rol administrador si el correo contiene 'admin'", () => {
-    const onRegistrar = jasmine.createSpy("reg");
+  it("Registro NO envía rol: aunque el correo contenga 'admin', el rol lo decide el servidor", async () => {
+    const onRegistrar = jasmine.createSpy("reg").and.resolveTo({ ok: true });
     const u = render(<Registro onRegistrarUsuario={onRegistrar} />);
     fireEvent.change(u.getByTestId("input-nombre"), { target: { value: "Ana Pérez" } });
     fireEvent.change(u.getByTestId("input-run"), { target: { value: "19011022K" } });
@@ -73,7 +81,8 @@ describe("Autenticación y roles", () => {
     fireEvent.change(u.getByTestId("select-region"), { target: { value: "Biobío" } });
     fireEvent.change(u.getByTestId("select-comuna"), { target: { value: "Concepción" } });
     fireEvent.click(u.getByTestId("btn-submit-registro"));
-    expect(onRegistrar.calls.mostRecent().args[0].rol).toBe("administrador");
+    await esperar(() => onRegistrar.calls.count() === 1);
+    expect(onRegistrar.calls.mostRecent().args[0].rol).toBeUndefined();
   });
 
   it("Registro limita las comunas a la región elegida", () => {
@@ -93,6 +102,7 @@ describe("Autenticación y roles", () => {
     );
     expect(u.getByTestId("nav-saludo").textContent).toContain("Ana");
     expect(u.getByTestId("nav-panel").textContent).toContain("Panel Admin");
+    expect(u.getByTestId("nav-mis-pedidos")).not.toBeNull();
     fireEvent.click(u.getByTestId("btn-logout"));
     expect(onCerrar).toHaveBeenCalledTimes(1);
   });

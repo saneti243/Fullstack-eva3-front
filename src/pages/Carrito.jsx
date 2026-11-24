@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   calcularTotalCarrito,
   formatearNombre,
@@ -19,6 +20,7 @@ const FORM_VACIO = {
 
 export default function Carrito({
   carrito,
+  sesion = null,
   onEliminar,
   onVaciar,
   onCambiarCantidad,
@@ -28,14 +30,18 @@ export default function Carrito({
   const [pago, setPago] = useState(FORM_VACIO);
   const [errores, setErrores] = useState({});
   const [compra, setCompra] = useState(null);
+  const [errorPago, setErrorPago] = useState("");
+  const [procesando, setProcesando] = useState(false);
 
   const cambiar = (campo, formateador = (v) => v) => (e) => {
     setPago((prev) => ({ ...prev, [campo]: formateador(e.target.value) }));
   };
 
-  const handlePagar = (e) => {
+  const handlePagar = async (e) => {
     e.preventDefault();
     if (carrito.length === 0) return;
+    setErrorPago("");
+    setCompra(null);
 
     const validacion = validarPago(pago);
     if (!validacion.esValido) {
@@ -44,9 +50,19 @@ export default function Carrito({
     }
 
     setErrores({});
-    setCompra({ nombre: pago.nombre.trim(), total });
-    // Los datos de la tarjeta nunca se guardan: solo se avisa que el pago fue autorizado.
-    if (onPagar) onPagar({ nombre: pago.nombre.trim(), direccion: pago.direccion.trim(), total });
+    const nombre = pago.nombre.trim();
+    // Al servidor solo se envían nombre, dirección y productos/cantidades. La tarjeta se valida aquí
+    // y nunca se envía ni se guarda; el total lo calcula el backend.
+    setProcesando(true);
+    const resultado = onPagar
+      ? await onPagar({ nombre, direccion: pago.direccion.trim(), total })
+      : { ok: true };
+    setProcesando(false);
+    if (resultado && resultado.ok === false) {
+      setErrorPago(resultado.error || "No se pudo procesar el pago.");
+      return;
+    }
+    setCompra({ nombre, total: resultado?.pedido?.total ?? total, pedidoId: resultado?.pedido?.id });
     setPago(FORM_VACIO);
   };
 
@@ -64,8 +80,15 @@ export default function Carrito({
 
       {compra && (
         <div className="alert alert-success" data-testid="pago-exitoso">
-          <strong>¡Pago autorizado!</strong> Gracias por tu compra, {compra.nombre}. Hemos
-          enviado los detalles del pedido y la boleta a tu correo electrónico registrado.
+          <strong>¡Pago autorizado!</strong> Gracias por tu compra, {compra.nombre}.
+          {compra.pedidoId ? ` Tu pedido N° ${compra.pedidoId} quedó registrado.` : ""}{" "}
+          Puedes revisarlo en <Link to="/mis-pedidos">Mis pedidos</Link>.
+        </div>
+      )}
+
+      {errorPago && (
+        <div className="alert alert-danger" data-testid="pago-error">
+          {errorPago}
         </div>
       )}
 
@@ -143,6 +166,11 @@ export default function Carrito({
 
           <div className="card shadow-sm p-4 mt-4" data-testid="checkout-section">
             <h4 className="mb-3">Datos de Facturación y Envío</h4>
+            {!sesion && (
+              <div className="alert alert-warning" data-testid="pago-requiere-sesion">
+                Debes <Link to="/login">iniciar sesión</Link> o <Link to="/registro">registrarte</Link> para pagar tu pedido.
+              </div>
+            )}
             <form onSubmit={handlePagar} noValidate data-testid="form-pago">
               <div className="row g-3">
                 <div className="col-12">
@@ -231,8 +259,13 @@ export default function Carrito({
               </div>
 
               <div className="text-end mt-4">
-                <button type="submit" className="btn btn-success px-4" data-testid="btn-pagar">
-                  Confirmar y Pagar
+                <button
+                  type="submit"
+                  className="btn btn-success px-4"
+                  data-testid="btn-pagar"
+                  disabled={!sesion || procesando}
+                >
+                  {procesando ? "Procesando..." : "Confirmar y Pagar"}
                 </button>
               </div>
             </form>

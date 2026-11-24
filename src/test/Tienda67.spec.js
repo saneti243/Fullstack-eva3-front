@@ -1,5 +1,6 @@
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
+import { esperar } from "./esperar";
 import { MemoryRouter } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import ProductCard from "../components/ProductCard";
@@ -83,12 +84,12 @@ describe("Suite de Pruebas Unitarias - Tienda67 (10 Pruebas)", () => {
 
   it("5. Debe mostrar un mensaje de alerta cuando el carrito está vacío", () => {
     const { getByTestId } = render(
-      <Carrito
+      <MemoryRouter><Carrito
         carrito={[]}
         onEliminar={() => {}}
         onVaciar={() => {}}
         onCambiarCantidad={() => {}}
-      />
+      /></MemoryRouter>
     );
     expect(getByTestId("empty-cart-msg").textContent).toContain(
       "El carrito está vacío"
@@ -102,12 +103,12 @@ describe("Suite de Pruebas Unitarias - Tienda67 (10 Pruebas)", () => {
     ];
 
     const { getByTestId } = render(
-      <Carrito
+      <MemoryRouter><Carrito
         carrito={carritoMock}
         onEliminar={() => {}}
         onVaciar={() => {}}
         onCambiarCantidad={() => {}}
-      />
+      /></MemoryRouter>
     );
 
     expect(calcularTotalCarrito(carritoMock)).toBe(35000);
@@ -121,12 +122,12 @@ describe("Suite de Pruebas Unitarias - Tienda67 (10 Pruebas)", () => {
     ];
 
     const { getByTestId } = render(
-      <Carrito
+      <MemoryRouter><Carrito
         carrito={carritoMock}
         onEliminar={onEliminarSpy}
         onVaciar={() => {}}
         onCambiarCantidad={() => {}}
-      />
+      /></MemoryRouter>
     );
 
     fireEvent.click(getByTestId("btn-remove-99"));
@@ -153,8 +154,8 @@ describe("Suite de Pruebas Unitarias - Tienda67 (10 Pruebas)", () => {
     );
   });
 
-  it("9. Debe invocar el Mock onRegistrarUsuario y mostrar mensaje de éxito cuando los datos son válidos", () => {
-    const registroSpy = jasmine.createSpy("registroSpy");
+  it("9. Debe invocar el Mock onRegistrarUsuario y mostrar mensaje de éxito cuando los datos son válidos", async () => {
+    const registroSpy = jasmine.createSpy("registroSpy").and.returnValue({ ok: true });
     const { getByTestId } = render(
       <Registro onRegistrarUsuario={registroSpy} />
     );
@@ -186,12 +187,9 @@ describe("Suite de Pruebas Unitarias - Tienda67 (10 Pruebas)", () => {
       correo: "arturo@duoc.cl",
       password: "secreto123",
       region: "Valparaíso",
-      comuna: "Quilpué",
-      rol: "cliente"
+      comuna: "Quilpué"
     });
-    expect(getByTestId("form-success").textContent).toContain(
-      "¡Usuario registrado exitosamente!"
-    );
+    await esperar(() => getByTestId("form-success").textContent.includes("¡Usuario registrado exitosamente!"));
   });
 
   it("10. Debe validar la creación de un producto nuevo y simular el guardado en localStorage mediante spyOn", () => {

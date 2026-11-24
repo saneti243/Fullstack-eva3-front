@@ -1,7 +1,7 @@
 import {
   validarCorreo, validarPassword, validarRun, formatearRun, formatearNombre,
   formatearTarjeta, validarTarjeta, formatearVencimiento, validarVencimiento,
-  validarCvv, asignarRol, validarRegistro, validarPago
+  validarCvv, validarRegistro, validarPago
 } from "../utils/validaciones";
 import { leerStorage, guardarStorage } from "../utils/storage";
 
@@ -50,12 +50,6 @@ describe("Utilidades migradas desde el Archivador", () => {
     expect(validarCvv("123")).toBeTrue();
     expect(validarCvv("12")).toBeFalse();
     expect(validarCvv("abc")).toBeFalse();
-  });
-
-  it("asignarRol detecta palabras clave en el correo", () => {
-    expect(asignarRol("juan.admin@gmail.com")).toBe("administrador");
-    expect(asignarRol("ventas.vendedor@duoc.cl")).toBe("vendedor");
-    expect(asignarRol("cliente@gmail.com")).toBe("cliente");
   });
 
   it("validarCorreo solo admite los dominios permitidos", () => {

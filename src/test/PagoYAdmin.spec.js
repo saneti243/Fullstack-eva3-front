@@ -1,4 +1,5 @@
 import React from "react";
+import { esperar } from "./esperar";
 import { render, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import Carrito from "../pages/Carrito";
@@ -16,8 +17,9 @@ const productosMock = [
 const cambiar = (u, id, valor) => fireEvent.change(u.getByTestId(id), { target: { value: valor } });
 
 describe("Checkout del carrito", () => {
-  const renderCarrito = (onPagar = () => {}) =>
-    render(<Carrito carrito={carritoMock} onEliminar={() => {}} onVaciar={() => {}} onCambiarCantidad={() => {}} onPagar={onPagar} />);
+  const sesionMock = { correo: "ana@gmail.com", nombre: "Ana", rol: "cliente" };
+  const renderCarrito = (onPagar = () => ({ ok: true }), sesion = sesionMock) =>
+    render(<MemoryRouter><Carrito carrito={carritoMock} sesion={sesion} onEliminar={() => {}} onVaciar={() => {}} onCambiarCantidad={() => {}} onPagar={onPagar} /></MemoryRouter>);
 
   it("muestra errores por campo al pagar con el formulario vacío y no llama a onPagar", () => {
     const onPagar = jasmine.createSpy("pagar");
@@ -48,8 +50,14 @@ describe("Checkout del carrito", () => {
     expect(u.getByTestId("error-pago-vencimiento").textContent).toContain("vencida");
   });
 
-  it("con datos válidos llama a onPagar y muestra la confirmación", () => {
-    const onPagar = jasmine.createSpy("pagar");
+  it("sin sesión deshabilita el pago e invita a iniciar sesión", () => {
+    const u = renderCarrito(undefined, null);
+    expect(u.getByTestId("pago-requiere-sesion")).not.toBeNull();
+    expect(u.getByTestId("btn-pagar").disabled).toBeTrue();
+  });
+
+  it("muestra el error del servidor (p. ej. stock insuficiente) y no confirma la compra", async () => {
+    const onPagar = jasmine.createSpy("pagar").and.resolveTo({ ok: false, error: "Stock insuficiente para \"Audífonos\". Disponible: 1." });
     const u = renderCarrito(onPagar);
     cambiar(u, "pago-nombre", "Ana Pérez");
     cambiar(u, "pago-run", "19011022K");
@@ -58,36 +66,70 @@ describe("Checkout del carrito", () => {
     cambiar(u, "pago-vencimiento", "1235");
     cambiar(u, "pago-cvv", "123");
     fireEvent.click(u.getByTestId("btn-pagar"));
+    await esperar(() => u.getByTestId("pago-error").textContent.includes("Stock insuficiente"));
+    expect(u.queryByTestId("pago-exitoso")).toBeNull();
+  });
+
+  it("con datos válidos llama a onPagar (sin datos de tarjeta) y muestra la confirmación", async () => {
+    const onPagar = jasmine.createSpy("pagar").and.resolveTo({ ok: true, pedido: { id: 7, total: 20000 } });
+    const u = renderCarrito(onPagar);
+    cambiar(u, "pago-nombre", "Ana Pérez");
+    cambiar(u, "pago-run", "19011022K");
+    cambiar(u, "pago-direccion", "Av. Providencia 123");
+    cambiar(u, "pago-tarjeta", "1234567812345678");
+    cambiar(u, "pago-vencimiento", "1235");
+    cambiar(u, "pago-cvv", "123");
+    fireEvent.click(u.getByTestId("btn-pagar"));
+    await esperar(() => u.getByTestId("pago-exitoso").textContent.includes("Ana Pérez"));
     expect(onPagar).toHaveBeenCalledTimes(1);
-    expect(onPagar.calls.mostRecent().args[0].total).toBe(20000);
-    expect(u.getByTestId("pago-exitoso").textContent).toContain("Ana Pérez");
+    const enviado = onPagar.calls.mostRecent().args[0];
+    expect(enviado.total).toBe(20000);
+    expect(enviado.tarjeta).toBeUndefined();
+    expect(enviado.cvv).toBeUndefined();
+    expect(u.getByTestId("pago-exitoso").textContent).toContain("N° 7");
   });
 });
 
 describe("Paneles de administración", () => {
   beforeEach(() => spyOn(window, "confirm").and.returnValue(true));
 
-  it("editar un producto carga el formulario y envía el producto modificado", () => {
-    const onEditar = jasmine.createSpy("editar");
+  it("editar un producto carga el formulario y envía el producto modificado", async () => {
+    const onEditar = jasmine.createSpy("editar").and.resolveTo({ ok: true });
     const u = render(<MemoryRouter><AdminProductos productos={productosMock} onEditarProducto={onEditar} /></MemoryRouter>);
     fireEvent.click(u.getByTestId("btn-editar-1"));
     expect(u.getByTestId("admin-form-titulo").textContent).toContain("Modificar");
     cambiar(u, "admin-nombre", "Audífonos Gamer");
     fireEvent.click(u.getByTestId("admin-guardar"));
+    await esperar(() => onEditar.calls.count() === 1);
     expect(onEditar.calls.mostRecent().args[0].id).toBe(1);
     expect(onEditar.calls.mostRecent().args[0].nombre).toBe("Audífonos Gamer");
   });
 
-  it("eliminar un producto pide confirmación y llama al callback", () => {
-    const onEliminar = jasmine.createSpy("eliminar");
-    const u = render(<MemoryRouter><AdminProductos productos={productosMock} onEliminarProducto={onEliminar} /></MemoryRouter>);
+  it("el administrador puede eliminar: pide confirmación y llama al callback", async () => {
+    const onEliminar = jasmine.createSpy("eliminar").and.resolveTo({ ok: true });
+    const u = render(<MemoryRouter><AdminProductos rol="administrador" productos={productosMock} onEliminarProducto={onEliminar} /></MemoryRouter>);
     fireEvent.click(u.getByTestId("btn-eliminar-1"));
     expect(window.confirm).toHaveBeenCalled();
-    expect(onEliminar).toHaveBeenCalledWith(1);
+    await esperar(() => onEliminar.calls.allArgs().some((a) => a[0] === 1));
   });
 
-  it("AdminUsuarios crea un usuario con el rol elegido", () => {
-    const onGuardar = jasmine.createSpy("guardar").and.returnValue({ ok: true });
+  it("el vendedor puede editar pero NO ve el botón Eliminar (acción restringida)", () => {
+    const u = render(<MemoryRouter><AdminProductos rol="vendedor" productos={productosMock} /></MemoryRouter>);
+    expect(u.getByTestId("btn-editar-1")).not.toBeNull();
+    expect(u.queryByTestId("btn-eliminar-1")).toBeNull();
+  });
+
+  it("muestra el error del servidor al guardar un producto", async () => {
+    const onAgregar = jasmine.createSpy("agregar").and.resolveTo({ ok: false, error: "No tienes permisos para realizar esta acción." });
+    const u = render(<MemoryRouter><AdminProductos productos={[]} onAgregarProducto={onAgregar} /></MemoryRouter>);
+    cambiar(u, "admin-nombre", "Mouse Gamer");
+    cambiar(u, "admin-precio", "15990");
+    fireEvent.click(u.getByTestId("admin-guardar"));
+    await esperar(() => u.getByTestId("admin-error").textContent.includes("permisos"));
+  });
+
+  it("AdminUsuarios crea un usuario con el rol elegido", async () => {
+    const onGuardar = jasmine.createSpy("guardar").and.resolveTo({ ok: true });
     const u = render(<MemoryRouter><AdminUsuarios usuarios={[]} onGuardarUsuario={onGuardar} /></MemoryRouter>);
     cambiar(u, "usu-run", "19011022K");
     cambiar(u, "usu-nombre", "Pedro Soto");
@@ -95,13 +137,28 @@ describe("Paneles de administración", () => {
     cambiar(u, "usu-password", "abcd");
     cambiar(u, "usu-rol", "vendedor");
     fireEvent.click(u.getByTestId("usu-guardar"));
+    await esperar(() => u.getByTestId("usuarios-mensaje").textContent.includes("creado"));
     expect(onGuardar.calls.mostRecent().args[0].rol).toBe("vendedor");
-    expect(u.getByTestId("usuarios-mensaje").textContent).toContain("creado");
+    expect(onGuardar.calls.mostRecent().args[1]).toBeNull();
+  });
+
+  it("AdminUsuarios al editar no exige contraseña y no la envía si queda vacía", async () => {
+    const onGuardar = jasmine.createSpy("guardar").and.resolveTo({ ok: true });
+    const usuarios = [{ id: 5, run: "19011022K", nombre: "Pedro Soto", correo: "pedro@duoc.cl", rol: "cliente" }];
+    const u = render(<MemoryRouter><AdminUsuarios usuarios={usuarios} onGuardarUsuario={onGuardar} /></MemoryRouter>);
+    fireEvent.click(u.getByTestId("usu-editar-pedro@duoc.cl"));
+    cambiar(u, "usu-rol", "vendedor");
+    fireEvent.click(u.getByTestId("usu-guardar"));
+    await esperar(() => onGuardar.calls.count() === 1);
+    const [datos, id] = onGuardar.calls.mostRecent().args;
+    expect(id).toBe(5);
+    expect(datos.rol).toBe("vendedor");
+    expect(datos.password).toBeUndefined();
   });
 
   it("AdminUsuarios no permite eliminar la cuenta con la sesión activa", () => {
     const onEliminar = jasmine.createSpy("eliminar");
-    const usuarios = [{ run: "19011022K", nombre: "Ana", correo: "ana@duoc.cl", password: "1234", rol: "administrador" }];
+    const usuarios = [{ id: 1, run: "19011022K", nombre: "Ana", correo: "ana@duoc.cl", rol: "administrador" }];
     const u = render(
       <MemoryRouter>
         <AdminUsuarios usuarios={usuarios} correoSesion="ana@duoc.cl" onEliminarUsuario={onEliminar} />

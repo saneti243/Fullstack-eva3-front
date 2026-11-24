@@ -18,6 +18,9 @@ export default function AdminProductos({
   const [errores, setErrores] = useState({});
   const [mensajeExito, setMensajeExito] = useState("");
   const [idEdicion, setIdEdicion] = useState(null);
+  const [errorServidor, setErrorServidor] = useState("");
+  // Acción restringida por rol: solo el administrador puede eliminar productos (el vendedor puede crear y editar).
+  const puedeEliminar = rol === "administrador";
 
   const limpiarFormulario = () => {
     setIdEdicion(null);
@@ -42,17 +45,23 @@ export default function AdminProductos({
     setMensajeExito("");
   };
 
-  const handleEliminar = (p) => {
-    if (!onEliminarProducto) return;
+  const handleEliminar = async (p) => {
+    if (!onEliminarProducto || !puedeEliminar) return;
     if (window.confirm("¿Estás seguro de eliminar este producto?")) {
-      onEliminarProducto(p.id);
+      setErrorServidor("");
+      const r = await onEliminarProducto(p.id);
+      if (r && r.ok === false) {
+        setErrorServidor(r.error);
+        return;
+      }
       if (idEdicion === p.id) limpiarFormulario();
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setMensajeExito("");
+    setErrorServidor("");
 
     const validacion = validarProductoNuevo({
       nombre,
@@ -75,14 +84,17 @@ export default function AdminProductos({
         imagen: imagen.trim() || "/images/tienda67.jpg",
         descripcion: descripcion.trim() || "Producto disponible en Tienda67."
       };
-      if (onEditarProducto) onEditarProducto(productoEditado);
+      const resEdicion = onEditarProducto ? await onEditarProducto(productoEditado) : { ok: true };
+      if (resEdicion && resEdicion.ok === false) {
+        setErrorServidor(resEdicion.error);
+        return;
+      }
       limpiarFormulario();
       setMensajeExito("Producto modificado correctamente.");
       return;
     }
 
     const nuevoProducto = {
-      id: Date.now(),
       nombre: nombre.trim(),
       categoria,
       precio: Number(precio),
@@ -92,7 +104,11 @@ export default function AdminProductos({
     };
 
     if (onAgregarProducto) {
-      onAgregarProducto(nuevoProducto);
+      const resCreacion = await onAgregarProducto(nuevoProducto);
+      if (resCreacion && resCreacion.ok === false) {
+        setErrorServidor(resCreacion.error);
+        return;
+      }
     }
 
     setErrores({});
@@ -114,6 +130,12 @@ export default function AdminProductos({
             <h4 className="mb-3" data-testid="admin-form-titulo">
               {idEdicion !== null ? "Modificar Producto" : "Agregar Nuevo Producto"}
             </h4>
+
+            {errorServidor && (
+              <div className="alert alert-danger py-2" data-testid="admin-error">
+                {errorServidor}
+              </div>
+            )}
 
             {mensajeExito && (
               <div className="alert alert-success py-2" data-testid="admin-success">
@@ -277,13 +299,15 @@ export default function AdminProductos({
                         >
                           Editar
                         </button>
-                        <button
-                          className="btn btn-outline-danger btn-sm"
-                          data-testid={`btn-eliminar-${p.id}`}
-                          onClick={() => handleEliminar(p)}
-                        >
-                          Eliminar
-                        </button>
+                        {puedeEliminar && (
+                          <button
+                            className="btn btn-outline-danger btn-sm"
+                            data-testid={`btn-eliminar-${p.id}`}
+                            onClick={() => handleEliminar(p)}
+                          >
+                            Eliminar
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

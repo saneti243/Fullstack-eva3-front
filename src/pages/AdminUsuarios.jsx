@@ -15,61 +15,69 @@ export default function AdminUsuarios({
   const [correo, setCorreo] = useState("");
   const [password, setPassword] = useState("");
   const [rol, setRol] = useState("cliente");
-  const [correoEdicion, setCorreoEdicion] = useState(null);
+  const [idEdicion, setIdEdicion] = useState(null);
   const [errores, setErrores] = useState({});
   const [mensaje, setMensaje] = useState("");
 
   const limpiar = () => {
     setRun(""); setNombre(""); setCorreo(""); setPassword(""); setRol("cliente");
-    setCorreoEdicion(null); setErrores({});
+    setIdEdicion(null); setErrores({});
   };
 
   const handleEditar = (u) => {
-    setCorreoEdicion(u.correo);
+    setIdEdicion(u.id);
     setRun(u.run || "");
     setNombre(u.nombre);
     setCorreo(u.correo);
-    setPassword(u.password);
+    setPassword(""); // el servidor nunca devuelve contraseñas; vacío = conservar la actual
     setRol(u.rol);
     setErrores({});
     setMensaje("");
   };
 
-  const handleEliminar = (u) => {
+  const handleEliminar = async (u) => {
     if (u.correo === correoSesion) {
       setMensaje("No puedes eliminar tu propia cuenta mientras estás en sesión.");
       return;
     }
     if (window.confirm("¿Estás seguro de eliminar este usuario?")) {
-      onEliminarUsuario && onEliminarUsuario(u.correo);
-      if (correoEdicion === u.correo) limpiar();
+      const r = onEliminarUsuario ? await onEliminarUsuario(u.id) : { ok: true };
+      if (r && r.ok === false) {
+        setMensaje(r.error);
+        return;
+      }
+      if (idEdicion === u.id) limpiar();
       setMensaje("");
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setMensaje("");
     const nuevos = {};
     if (!validarRun(run)) nuevos.run = "RUN inválido (7 a 9 caracteres, sin puntos ni guion).";
     if (nombre.trim().length < 3) nuevos.nombre = "El nombre debe tener al menos 3 caracteres.";
     if (!validarCorreo(correo)) nuevos.correo = "Correo inválido (@duoc.cl, @profesor.duoc.cl o @gmail.com).";
-    if (!validarPassword(password)) nuevos.password = "La contraseña debe tener entre 4 y 10 caracteres.";
+    // Al crear la contraseña es obligatoria; al editar solo se valida si se escribió una nueva.
+    if ((idEdicion === null || password !== "") && !validarPassword(password)) {
+      nuevos.password = "La contraseña debe tener entre 4 y 10 caracteres.";
+    }
     if (Object.keys(nuevos).length) {
       setErrores(nuevos);
       return;
     }
-    const resultado = onGuardarUsuario
-      ? onGuardarUsuario(
-          { run: run.trim().toUpperCase(), nombre: nombre.trim(), correo: correo.trim(), password, rol },
-          correoEdicion
-        )
-      : { ok: true };
+    const datos = { run: run.trim().toUpperCase(), nombre: nombre.trim(), correo: correo.trim(), rol };
+    if (password !== "") datos.password = password;
+    const resultado = onGuardarUsuario ? await onGuardarUsuario(datos, idEdicion) : { ok: true };
     if (resultado && resultado.ok === false) {
-      setErrores({ correo: resultado.error });
+      setErrores(
+        resultado.errores && Object.keys(resultado.errores).length > 0
+          ? resultado.errores
+          : { correo: resultado.error }
+      );
       return;
     }
-    setMensaje(correoEdicion ? "Usuario modificado correctamente." : "Nuevo usuario creado correctamente.");
+    setMensaje(idEdicion !== null ? "Usuario modificado correctamente." : "Nuevo usuario creado correctamente.");
     limpiar();
   };
 
@@ -85,7 +93,7 @@ export default function AdminUsuarios({
         <div className="col-12 col-lg-5">
           <div className="card shadow-sm p-4">
             <h4 className="mb-3" data-testid="usuario-form-titulo">
-              {correoEdicion ? "Modificar Usuario" : "Agregar Nuevo Usuario"}
+              {idEdicion !== null ? "Modificar Usuario" : "Agregar Nuevo Usuario"}
             </h4>
             {mensaje && <div className="alert alert-info py-2" data-testid="usuarios-mensaje">{mensaje}</div>}
             <form onSubmit={handleSubmit} noValidate>
@@ -115,19 +123,20 @@ export default function AdminUsuarios({
               <div className="mb-3">
                 <label className="form-label">Correo</label>
                 <input type="email" className={cls("correo")} data-testid="usu-correo" value={correo}
-                  disabled={correoEdicion !== null} onChange={(e) => setCorreo(e.target.value)} />
+                  disabled={idEdicion !== null} onChange={(e) => setCorreo(e.target.value)} />
                 {err("correo")}
               </div>
               <div className="mb-3">
                 <label className="form-label">Contraseña</label>
                 <input type="password" className={cls("password")} data-testid="usu-password" value={password}
+                  placeholder={idEdicion !== null ? "Dejar vacío para conservar la actual" : ""}
                   onChange={(e) => setPassword(e.target.value)} />
                 {err("password")}
               </div>
               <button type="submit" className="btn btn-primary w-100" data-testid="usu-guardar">
                 Guardar Usuario
               </button>
-              {correoEdicion && (
+              {idEdicion !== null && (
                 <button type="button" className="btn btn-outline-secondary w-100 mt-2" onClick={limpiar}>
                   Cancelar edición
                 </button>
@@ -149,7 +158,7 @@ export default function AdminUsuarios({
                     <tr><td colSpan="5" className="text-center">No hay usuarios registrados.</td></tr>
                   )}
                   {usuarios.map((u) => (
-                    <tr key={u.correo}>
+                    <tr key={u.id}>
                       <td>{u.run || "N/A"}</td>
                       <td>{u.nombre}</td>
                       <td>{u.correo}</td>

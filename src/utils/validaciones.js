@@ -80,14 +80,6 @@ export const validarVencimiento = (vencimiento, hoy = new Date()) => {
 
 export const validarCvv = (cvv) => /^\d{3}$/.test(cvv || "");
 
-// Rol según palabras clave en el correo (README del Archivador).
-export const asignarRol = (correo = "") => {
-  const c = correo.toLowerCase();
-  if (c.includes("vendedor")) return "vendedor";
-  if (c.includes("admin")) return "administrador";
-  return "cliente";
-};
-
 export const validarRegistro = ({ nombre, run, correo, password, region, comuna }) => {
   const errores = {};
   if (!nombre || nombre.trim().length < 3) {
